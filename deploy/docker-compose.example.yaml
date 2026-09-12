@@ -1,0 +1,21 @@
+# qatlas-match — compose wiring example (network-internal only).
+#
+# Paste this service block into the QuantumAtlas deploy compose project
+# (QuantumAtlas/deploy/docker-compose.yml) and add QATLAS_MATCH_VERSION
+# to its .env. The service joins the external shared-infra network and
+# deliberately maps NO ports: the only legal caller is qatlasd
+# (match.remote), mirroring qatlas-search / qatlas-rag.
+services:
+  qatlas-match:
+    image: ghcr.io/iai-ustc-quantum/qatlas-match:${QATLAS_MATCH_VERSION:?set QATLAS_MATCH_VERSION in .env}
+    container_name: qatlas-match
+    restart: unless-stopped
+    networks:
+      - shared-infra
+    volumes:
+      # Dedicated config file — NEVER share qatlasd's config.yaml
+      # (qatlasd rejects unknown keys strictly).
+      - ${HOME}/.qatlas/match.yaml:/etc/qatlas-match/config.yaml:ro
+
+# networks: shared-infra must already exist (external: true in the main
+# compose project; `docker network create shared-infra` once).
