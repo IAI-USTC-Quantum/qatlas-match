@@ -111,12 +111,11 @@ jobs:
           push: true
           build-args: |
             VERSION=${{ needs.prep.outputs.version }}
-          # Three tags so consumers can pin at three granularities:
-          # exact version (vX.Y.Z), bare version without 'v', latest.
+          # Release candidates must never replace the stable image.
           tags: |
             ghcr.io/iai-ustc-quantum/qatlas-match:${{ needs.prep.outputs.tag }}
             ghcr.io/iai-ustc-quantum/qatlas-match:${{ needs.prep.outputs.version }}
-            ghcr.io/iai-ustc-quantum/qatlas-match:latest
+            ${{ needs.prep.outputs.is_prerelease == 'false' && 'ghcr.io/iai-ustc-quantum/qatlas-match:latest' || '' }}
           provenance: true
           sbom: true
 

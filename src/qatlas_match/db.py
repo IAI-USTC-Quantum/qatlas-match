@@ -47,6 +47,27 @@ _TITLE_SQL = _ROW_SQL + """
 """
 
 
+# Detect the accelerator on the same read-only connection. A rolling install,
+# failed concurrent build or rollback must keep older registries usable.
+_TITLE_INDEX_READY = """
+    SELECT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_index
+        WHERE indexrelid = to_regclass('public.papers_match_title_v1_idx')
+          AND indrelid = to_regclass('public.papers')
+          AND indisvalid AND indisready
+          AND to_regprocedure('public.qatlas_match_title_key_v1(text)') IS NOT NULL
+    ) AS ready
+"""
+
+_INDEXED_TITLE_SQL = _ROW_SQL + """
+    WHERE p.title IS NOT NULL
+      AND public.qatlas_match_title_key_v1(p.title) =
+          public.qatlas_match_title_key_v1(%(raw)s)
+    ORDER BY p.paper_id
+    LIMIT %(limit)s
+"""
+
+
 def _row_to_paper(row: dict) -> PaperRow:
     return PaperRow(
         paper_id=row["paper_id"],
@@ -160,28 +181,27 @@ class PostgresMatchDB:
     def papers_by_title_tokens(
         self, raw_title: str, sorted_ascii_tokens: list[str], limit: int
     ) -> tuple[list[PaperRow], bool]:
+        params = {"raw": raw_title, "tokens": sorted_ascii_tokens, "limit": limit + 1}
         with self._lock:
-            try:
-                cur = self._connection().cursor()
+            for attempt in range(2):
                 try:
-                    cur.execute(
-                        _TITLE_SQL,
-                        {"raw": raw_title, "tokens": sorted_ascii_tokens, "limit": limit + 1},
-                    )
-                    rows = cur.fetchall()
-                finally:
-                    cur.close()
-            except (psycopg.OperationalError, psycopg.InterfaceError):
-                self._drop_locked()
-                cur = self._connection().cursor()
-                try:
-                    cur.execute(
-                        _TITLE_SQL,
-                        {"raw": raw_title, "tokens": sorted_ascii_tokens, "limit": limit + 1},
-                    )
-                    rows = cur.fetchall()
-                finally:
-                    cur.close()
+                    with self._connection().cursor() as cur:
+                        cur.execute(_TITLE_INDEX_READY)
+                        ready = cur.fetchone()["ready"]
+                        try:
+                            cur.execute(_INDEXED_TITLE_SQL if ready else _TITLE_SQL, params)
+                        except psycopg.errors.UndefinedFunction:
+                            # The operator removed the optional function after
+                            # the probe. This connection is in autocommit mode.
+                            if not ready:
+                                raise
+                            cur.execute(_TITLE_SQL, params)
+                        rows = cur.fetchall()
+                    break
+                except (psycopg.OperationalError, psycopg.InterfaceError):
+                    self._drop_locked()
+                    if attempt:
+                        raise
         truncated = len(rows) > limit
         return [_row_to_paper(r) for r in rows[:limit]], truncated
 

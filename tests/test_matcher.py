@@ -224,3 +224,12 @@ class TestTitles:
     def test_forced_single_word_title(self, db):
         out = match_one(db, "Beginners", kind="title")
         assert not out.matched  # single word, no candidate has ONLY that word
+
+
+def test_truncated_title_is_never_a_unique_match(db, monkeypatch):
+    monkeypatch.setattr(db, "papers_by_title_tokens", lambda *a: ([P1], True))
+    out = match_one(db, P1.title, kind="title")
+    assert out.matched and out.ambiguous and out.truncated
+    assert not out.qatlas_id and out.candidates == [P1]
+    out = match_one(db, P1.title, kind="title", author="Absent")
+    assert not out.matched and out.truncated and not out.qatlas_id

@@ -175,8 +175,12 @@ def _match_title(
         by_id.setdefault(r.paper_id, r)
     verified = list(by_id.values())
 
+    out.truncated = truncated
     if not verified:
-        out.reason = "no stored title matches every word"
+        out.reason = (
+            "title candidate limit reached; retry with an identifier"
+            if truncated else "no stored title matches every word"
+        )
         return out
 
     exact = any(
@@ -184,14 +188,16 @@ def _match_title(
     )
     out.matched = True
     out.method = "title_exact" if exact else "title_all_words"
-    out.truncated = truncated
-    if len(verified) == 1:
+    if len(verified) == 1 and not truncated:
         out.paper = verified[0]
         out.qatlas_id = verified[0].paper_id
     else:
         out.ambiguous = True
         out.candidates = verified
-        out.reason = f"{len(verified)} papers share this title; refine with --author/--year"
+        out.reason = (
+            "title candidate limit reached; retry with an identifier"
+            if truncated else f"{len(verified)} papers share this title; refine with --author/--year"
+        )
     return out
 
 

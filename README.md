@@ -121,3 +121,25 @@ uv run qatlas-match --help
 
 改 `VERSION`（与 `__init__.py` 的 `__version__` 同步，测试强制一致）→ commit →
 `git tag -a vX.Y.Z` → push tag → release.yml 构建多架构镜像推 ghcr 并建 Release。
+
+## 标题匹配索引
+
+安装由 registry 维护者执行。匹配进程始终使用只读连接，无需创建表、函数或索引的权限。
+在论文库内以表的所有者运行以下脚本，使用 psql 自动提交模式。先检查同名对象是否已存在。
+索引并发构建，普通读写可继续，仍应避开长事务和对 papers 的其他 DDL。
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -d qatlas -f deploy/sql/title-index.sql
+```
+
+脚本建立版本化的标题指纹函数和非唯一索引。按词排序保留词频，候选仍经 Python 的
+Unicode 分词、作者、年份及合并记录校验。标题候选超限时不会将其中一篇报为唯一命中。
+每次标题查询会检查索引就绪状态，未完成安装的数据库继续执行原查询。可用
+`EXPLAIN (ANALYZE, BUFFERS)` 检查标题查询是否使用 `papers_match_title_v1_idx`。
+若安装失败，先检查 `pg_index.indisvalid`，用下面的回退脚本清理本次创建的对象后再试。
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -d qatlas -f deploy/sql/drop-title-index.sql
+```
+
+删除索引后，新旧服务版本仍可匹配。指纹表达式有变化时另建新版本的函数和索引，避免复用过期键。
