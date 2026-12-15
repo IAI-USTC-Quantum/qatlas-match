@@ -1,5 +1,7 @@
 # qatlas-match — QuantumAtlas 的高精度论文身份匹配微服务
 
+[QuantumAtlas](https://github.com/IAI-USTC-Quantum/QuantumAtlas) · [CLI](https://github.com/IAI-USTC-Quantum/qatlas-cli) · [Discovery 客户端](https://github.com/IAI-USTC-Quantum/qatlas-discovery) · [Search 检索](https://github.com/IAI-USTC-Quantum/qatlas-search) · [Apache-2.0](LICENSE)
+
 给定 qatlas-id、DOI、arXiv id、OpenAlex id、论文 URL 或标题，判定该工作**是否已在 qatlas 入库**，
 命中则返回统一的 qatlas-id（`qa_…`）。与 qatlas-search 的本质区别：match **只在内部数据库**
 （PostgreSQL papers registry）里查找可能的条目，不做任何外部检索；匹配精度优先，宁缺毋滥。
@@ -62,7 +64,7 @@ qatlas match (CLI, 用户 PAT)  →  qatlasd POST /api/papers/match  →  qatlas
 }
 ```
 
-标题命中多篇时 `matched=true, ambiguous=true`，`candidates` 列出全部候选（用
+标题命中多篇时 `matched=true, ambiguous=true`，`candidates` 列出候选，`truncated=true` 表示结果不完整（用
 `--author`/`--year` 消歧）。`GET /healthz` 永不鉴权，返回 `{"status","db","version"}`。
 
 ## 配置
@@ -77,16 +79,17 @@ match:
   service_token: <与 qatlasd 的 match.remote.token 同值>
   service_port: 8601
   postgres:
-    dsn: postgresql://qatlas:secret@postgres:5432/qatlas   # 与 qatlasd 同一个库
+    dsn: postgresql://match_reader:<password>@postgres:5432/qatlas   # 与 qatlasd 同一个库
   request_timeout: 15.0
 ```
 
 ## CLI
 
-安装本包后自动挂载为 qatlas CLI 插件（entry point 组 `qatlas.plugins`）：
+日常查询可通过 [Discovery](https://github.com/IAI-USTC-Quantum/qatlas-discovery) 的轻量命令访问主服务。
+需要旧版 CLI 插件或 `--direct` 模式时，可把本服务包安装到已有 `qatlas-cli` 的虚拟环境中。
 
 ```bash
-uv pip install git+ssh://git@github.com/IAI-USTC-Quantum/qatlas-match.git
+uv pip install git+https://github.com/IAI-USTC-Quantum/qatlas-match.git
 
 qatlas match 2401.12345 10.1103/physrevlett.123.070501
 qatlas match https://arxiv.org/abs/quant-ph/9508027
@@ -102,7 +105,9 @@ qatlas match --doi "https://doi.org/10.1103/PhysRevA.12.010101" --json
 ## 本地开发
 
 ```bash
-uv sync --extra dev
+git clone https://github.com/IAI-USTC-Quantum/qatlas-match.git
+cd qatlas-match
+uv sync --locked --extra dev
 uv run pytest -q                       # 默认全离线（FakeDB / mock HTTP）
 uv run uvicorn qatlas_match.service.app:app --port 8601
 uv run qatlas-match --help
@@ -115,7 +120,8 @@ uv run qatlas-match --help
 `shared-infra` 网络、不做端口映射、`~/.qatlas/match.yaml` 挂 `/etc/qatlas-match/config.yaml`。
 升级顺序永远先下游后上游：qatlas-rag → qatlas-search → **qatlas-match** → qatlasd
 （新服务首次上线时：先起 qatlas-match，再升级带 `match.remote` 配置的 qatlasd）。
-运维手册见 [qatlas-deploy](https://github.com/IAI-USTC-Quantum/qatlas-deploy)。
+可从源码运行 `docker build -t qatlas-match:local .`，将 [Compose 示例](deploy/docker-compose.example.yaml) 的 `image` 替换为本地镜像名。
+请为服务设置非空的独立共享令牌，数据库使用只读账号。离线测试使用模拟数据库，无需生产访问权限。
 
 ## 发版
 
@@ -143,3 +149,10 @@ psql -X -v ON_ERROR_STOP=1 -d qatlas -f deploy/sql/drop-title-index.sql
 ```
 
 删除索引后，新旧服务版本仍可匹配。指纹表达式有变化时另建新版本的函数和索引，避免复用过期键。
+
+## 参与开发
+
+欢迎通过 [Issues](https://github.com/IAI-USTC-Quantum/qatlas-match/issues) 提交可复现的问题，或用 Pull Request 贡献改进。
+涉及行为变化时请附离线测试，使用合成样例或模拟响应。请先移除凭据、内部地址和用户数据。
+
+源码按 [Apache License 2.0](LICENSE) 许可。外部数据源、论文全文及托管服务各自的访问条件仍然适用。
