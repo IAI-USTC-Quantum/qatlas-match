@@ -17,7 +17,7 @@ from qatlas_match.normalize import (  # noqa: F401 — re-exported API
     title_tokens,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.1.1rc1"
 
 __all__ = [
     "__version__",

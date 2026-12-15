@@ -1,6 +1,6 @@
 [project]
 name = "qatlas-match"
-version = "0.1.0"
+version = "0.1.1rc1"
 description = "High-precision paper identity matching microservice for QuantumAtlas (registry lookup -> unified qatlas-id)"
 readme = "README.md"
 requires-python = ">=3.11"
